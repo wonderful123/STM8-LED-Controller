@@ -1,0 +1,32 @@
+{
+  "files.associations": {
+    "arduino.h": "c",
+    "stm8s.h": "c",
+    "stdint.h": "c",
+    "pins_arduino.h": "c",
+    "binary.h": "c",
+    "hardwareserial.h": "c",
+    "math.h": "c",
+    "string.h": "c",
+    "stm8s_uart1.h": "c",
+    "stm8s_clk.h": "c",
+    "stm8s_gpio.h": "c",
+    "*.code": "c",
+    "stdio.h": "c",
+    "*.5arudion": "c",
+    "systick.h": "c",
+    "uart.h": "c",
+    "stm8s_flash.h": "c",
+    "stdbool.h": "c",
+    "stm8s_awu.h": "c",
+    "config.h": "c",
+    "power_management.h": "c",
+    "stddef.h": "c",
+    "pwm_led.h": "c",
+    "stm8s_tim2.h": "c",
+    "stm8s_it.h": "c",
+    "stm8s_itc.h": "c",
+    "adc.h": "c"
+  },
+  "idf.pythonInstallPath": "/home/wonder/.platformio-venv/bin/python"
+}

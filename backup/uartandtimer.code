@@ -1,0 +1,161 @@
+#include "stdio.h"
+#include "stm8s.h"
+
+// --- System Config ---
+const uint32_t SYS_CLK_HZ = 16000000UL;
+
+// --- UART Config ---
+const uint32_t UART_BAUD = 9600;
+
+// --- ADC Config ---
+#define ADC_CHANNEL ADC1_CHANNEL_3
+
+// --- Timer Config ---
+const uint32_t SAMPLE_INTERVAL_MS = 500;
+
+// --- IADJ PWM Config ---
+const uint32_t IADJ_PWM_FREQ_HZ = 30000;
+const uint8_t  IADJ_PWM_DUTY_CYCLE_PERCENT = 50;  // 0-100%
+
+// --- Timekeeping ---
+volatile uint32_t system_millis = 0;
+volatile uint8_t adc_sample_due = 0;
+
+typedef uint16_t timer_ticks_t;
+
+// --- Function Declarations ---
+void setup(void);
+void loop(void);
+
+void clock_init(void);
+void gpio_init(void);
+void uart_init(void);
+void adc_init(void);
+void timer4_init(void);
+void iadj_pwm_init(uint32_t freq_hz, uint8_t duty_percent);
+
+uint16_t adc_read(void);
+void uart_print_string(const char *s);
+void uart_print_uint(uint16_t val);
+void read_adc_and_print(void);
+void timer_poll_sample_due(void);
+
+// --- Setup ---
+void setup(void) {
+    clock_init();
+    gpio_init();
+    uart_init();
+    adc_init();
+    timer4_init();
+    iadj_pwm_init(IADJ_PWM_FREQ_HZ, IADJ_PWM_DUTY_CYCLE_PERCENT);
+
+    uart_print_string("Setup complete.\r\n\n");
+
+    enableInterrupts();
+}
+
+void loop(void) {
+    if (adc_sample_due) {
+        adc_sample_due = 0;
+        uart_print_string("Loop\r\n");
+        read_adc_and_print();
+    }
+}
+
+// --- Logic ---
+void read_adc_and_print(void) {
+    uint16_t value = adc_read();
+    uart_print_string("ADC: ");
+    uart_print_uint(value);
+    uart_print_string("\r\n");
+}
+
+// --- Init ---
+void clock_init(void) {
+    CLK_HSIPrescalerConfig(CLK_PRESCALER_HSIDIV1);  // 16 MHz
+}
+
+void gpio_init(void) {
+    GPIO_Init(GPIOD, GPIO_PIN_5, GPIO_MODE_OUT_PP_HIGH_FAST);  // UART TX
+    GPIO_Init(GPIOD, GPIO_PIN_6, GPIO_MODE_IN_FL_NO_IT);       // UART RX
+    GPIO_Init(GPIOD, GPIO_PIN_2, GPIO_MODE_IN_FL_NO_IT);       // ADC IN3
+    GPIO_Init(GPIOC, GPIO_PIN_6, GPIO_MODE_OUT_PP_LOW_FAST);   // IADJ PWM
+}
+
+void uart_init(void) {
+    UART1_DeInit();
+    UART1_Init(UART_BAUD, UART1_WORDLENGTH_8D, UART1_STOPBITS_1, UART1_PARITY_NO,
+               UART1_SYNCMODE_CLOCK_DISABLE, UART1_MODE_TXRX_ENABLE);
+    UART1_Cmd(ENABLE);
+}
+
+void adc_init(void) {
+    ADC1_DeInit();
+    ADC1_Init(ADC1_CONVERSIONMODE_SINGLE, ADC_CHANNEL, ADC1_PRESSEL_FCPU_D18,
+              ADC1_EXTTRIG_GPIO, DISABLE, ADC1_ALIGN_RIGHT,
+              ADC1_SCHMITTTRIG_CHANNEL3, DISABLE);
+    ADC1_Cmd(ENABLE);
+}
+
+void timer4_init(void) {
+    TIM4_DeInit();
+    TIM4_TimeBaseInit(TIM4_PRESCALER_128, 124);  // 1 ms tick
+    TIM4_ITConfig(TIM4_IT_UPDATE, ENABLE);
+    TIM4_Cmd(ENABLE);
+}
+
+void iadj_pwm_init(uint32_t freq_hz, uint8_t duty_percent) {
+    TIM1_DeInit();
+
+    if (duty_percent > 100) duty_percent = 100;
+    timer_ticks_t period = (SYS_CLK_HZ / freq_hz) - 1;
+    if (period > 0xFFFF) period = 0xFFFF;
+
+    timer_ticks_t duty = ((uint32_t)duty_percent * (period + 1)) / 100;
+
+    TIM1_TimeBaseInit(0, TIM1_COUNTERMODE_UP, period, 0);
+    TIM1_OC1Init(TIM1_OCMODE_PWM1, TIM1_OUTPUTSTATE_ENABLE, duty, TIM1_OCPOLARITY_HIGH);
+    TIM1_OC1PreloadConfig(ENABLE);
+    TIM1_ARRPreloadConfig(ENABLE);
+    TIM1_Cmd(ENABLE);
+    TIM1_CtrlPWMOutputs(ENABLE);
+}
+
+// --- Interrupt ---
+void TIM4_UPD_OVF_IRQHandler(void) __interrupt(25) {
+    TIM4_ClearITPendingBit(TIM4_IT_UPDATE);
+    system_millis++;
+    timer_poll_sample_due();
+}
+
+void timer_poll_sample_due(void) {
+    static timer_ticks_t tick_accum = 0;
+    tick_accum++;
+    if (tick_accum >= SAMPLE_INTERVAL_MS) {
+        tick_accum = 0;
+        adc_sample_due = 1;
+    }
+}
+
+// --- Utils ---
+uint16_t adc_read(void) {
+    ADC1_StartConversion();
+    while (!ADC1_GetFlagStatus(ADC1_FLAG_EOC));
+    return ADC1_GetConversionValue();
+}
+
+int putchar(int c) {  // not interrupt-safe
+    UART1_SendData8(c);
+    while (!UART1_GetFlagStatus(UART1_FLAG_TXE));
+    return c;
+}
+
+void uart_print_string(const char *s) {
+    while (*s) putchar(*s++);
+}
+
+void uart_print_uint(uint16_t val) {
+    char buf[6];
+    sprintf(buf, "%u", val);
+    uart_print_string(buf);
+}
