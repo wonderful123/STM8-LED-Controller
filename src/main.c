@@ -8,6 +8,7 @@
 #include "diag_led_driver.h"
 #include "dimming.h"
 #include "gamma.h"
+#include "perceptual_dimming.h"
 #include "power_management.h"
 #include "pwm_iadj.h"
 #include "pwm_led.h"
@@ -100,6 +101,7 @@ static void init_peripherals(void) {
 }
 
 static void process_led_brightness(uint8_t log) {
+  (void)log;  // Suppress unused parameter warning
   adc_raw_t raw = ADC_MAX_VALUE - adc_read_raw();
   adc_filtered_t filtered = adc_filter_sample(&led_adc_filter, raw);
 
@@ -118,8 +120,9 @@ static void process_led_brightness(uint8_t log) {
   brightness_ramp_step(
       &led_ramp);  // Step the ramp regardless of whether the target changed
 
-  // Apply gamma correction to the brightness value
-  brightness_16bit = gamma_map_lerp(led_ramp.current_brightness);
-
-  set_brightness(brightness_16bit);
+  // Convert 16-bit brightness to 6-bit for perceptual LUT (64 levels)
+  uint8_t brightness_6bit = (uint8_t)((led_ramp.current_brightness * 63UL + 32768UL) / 65535UL);
+  
+  // Apply perceptual LUT-based dimming (includes gamma correction and optimal analog/PWM selection)
+  perceptual_dimming_set_brightness(brightness_6bit);
 }
